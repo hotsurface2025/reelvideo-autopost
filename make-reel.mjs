@@ -284,86 +284,94 @@ function slideHtml(script, slide, index, total) {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: 56px 52px 64px;
+    overflow: hidden;
+    padding: 46px 44px 52px;
   }
   .top {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 16px;
   }
   .brand {
-    font-size: 32px;
+    font-size: 36px;
     font-weight: 800;
     letter-spacing: 1.5px;
+    white-space: nowrap;
     color: #ffffff;
     background: rgba(255,255,255,0.08);
     border: 2px solid ${accent}88;
-    padding: 12px 26px;
+    padding: 12px 24px;
     border-radius: 999px;
   }
   .site-url {
-    font-size: 28px;
+    font-size: 30px;
     font-weight: 700;
+    white-space: nowrap;
     color: ${accent};
     background: rgba(255,255,255,0.06);
     border: 2px solid rgba(255,255,255,0.16);
-    padding: 12px 24px;
+    padding: 12px 22px;
     border-radius: 999px;
   }
   .title-wrap {
     margin-top: 20px;
   }
   .kicker {
-    font-size: 26px;
+    font-size: 32px;
     color: ${accent};
     font-weight: 700;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
   }
   .main-title {
-    font-size: 46px;
+    font-size: 64px;
     font-weight: 800;
-    line-height: 1.25;
+    line-height: 1.22;
     color: #ffffff;
+    word-break: break-word;
   }
   .card {
     flex: 1;
+    min-height: 0;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     justify-content: center;
-    margin: 28px 0;
-    background: rgba(15, 23, 42, 0.82);
-    border: 2px solid rgba(255,255,255,0.14);
-    border-left: 10px solid ${accent};
+    margin: 22px 0;
+    background: rgba(15, 23, 42, 0.84);
+    border: 2px solid rgba(255,255,255,0.16);
+    border-left: 12px solid ${accent};
     border-radius: 36px;
-    padding: 52px 44px;
+    padding: 44px 38px;
     box-shadow: 0 28px 60px rgba(0,0,0,0.45);
   }
   .slide-heading {
-    font-size: 50px;
+    font-size: 76px;
     font-weight: 800;
-    line-height: 1.32;
+    line-height: 1.25;
     color: ${accent};
-    margin-bottom: 38px;
+    margin-bottom: 34px;
+    word-break: break-word;
   }
   .points {
     display: flex;
     flex-direction: column;
-    gap: ${isDense ? '22px' : '34px'};
+    gap: ${isDense ? '18px' : '28px'};
   }
   .point {
     display: flex;
     align-items: flex-start;
     gap: 22px;
-    background: rgba(255,255,255,0.05);
-    padding: ${isDense ? '22px 26px' : '30px 32px'};
-    border-radius: 24px;
+    background: rgba(255,255,255,0.06);
+    padding: ${isDense ? '20px 24px' : '28px 30px'};
+    border-radius: 26px;
   }
   .bullet {
-    min-width: 54px;
-    height: 54px;
-    border-radius: 16px;
+    min-width: 68px;
+    height: 68px;
+    border-radius: 18px;
     color: #050814;
-    font-size: 30px;
+    font-size: 40px;
     font-weight: 800;
     display: flex;
     align-items: center;
@@ -371,19 +379,20 @@ function slideHtml(script, slide, index, total) {
     margin-top: 4px;
   }
   .ptext {
-    font-size: ${isDense ? '36px' : '42px'};
-    font-weight: 600;
-    line-height: 1.4;
+    font-size: ${isDense ? '56px' : '68px'};
+    font-weight: 700;
+    line-height: 1.32;
     color: #f1f5f9;
+    word-break: break-word;
   }
   .footer {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 16px;
   }
   .progress-track {
     width: 100%;
-    height: 12px;
+    height: 14px;
     background: rgba(255,255,255,0.12);
     border-radius: 999px;
     overflow: hidden;
@@ -399,9 +408,10 @@ function slideHtml(script, slide, index, total) {
     justify-content: center;
     align-items: center;
     text-align: center;
-    font-size: 27px;
+    font-size: 32px;
     color: #e2e8f0;
     font-weight: 700;
+    line-height: 1.3;
   }
 </style>
 </head>
@@ -428,6 +438,60 @@ function slideHtml(script, slide, index, total) {
       <span>Join Telegram link : https://t.me/examwarriors_online</span>
     </div>
   </div>
+
+  <script>
+    (function fitToPage() {
+      const titleEl = document.querySelector('.main-title');
+      if (titleEl) {
+        let tf = parseFloat(getComputedStyle(titleEl).fontSize);
+        while (titleEl.scrollHeight > 170 && tf > 36) {
+          tf *= 0.92;
+          titleEl.style.fontSize = tf.toFixed(1) + 'px';
+        }
+      }
+
+      const card = document.querySelector('.card');
+      const heading = document.querySelector('.slide-heading');
+      const pointsWrap = document.querySelector('.points');
+      const pointEls = Array.from(document.querySelectorAll('.point'));
+      const bulletEls = Array.from(document.querySelectorAll('.bullet'));
+      const textEls = Array.from(document.querySelectorAll('.ptext'));
+      if (!card || !heading || !pointsWrap) return;
+
+      let scale = 1;
+      const baseHeading = parseFloat(getComputedStyle(heading).fontSize);
+      const baseGap = parseFloat(getComputedStyle(pointsWrap).gap) || 24;
+      const baseText = textEls.length ? parseFloat(getComputedStyle(textEls[0]).fontSize) : 64;
+      const baseBullet = bulletEls.length ? parseFloat(getComputedStyle(bulletEls[0]).width) : 68;
+      const baseBulletFont = bulletEls.length ? parseFloat(getComputedStyle(bulletEls[0]).fontSize) : 40;
+
+      for (let step = 0; step < 22; step++) {
+        const overflows =
+          card.scrollHeight > card.clientHeight + 2 ||
+          document.body.scrollHeight > 1920;
+        if (!overflows) break;
+
+        scale *= 0.93;
+        heading.style.fontSize = Math.max(36, baseHeading * scale).toFixed(1) + 'px';
+        heading.style.marginBottom = Math.max(16, 34 * scale).toFixed(1) + 'px';
+        pointsWrap.style.gap = Math.max(10, baseGap * scale).toFixed(1) + 'px';
+        card.style.padding = Math.max(22, 44 * scale).toFixed(1) + 'px ' + Math.max(22, 38 * scale).toFixed(1) + 'px';
+
+        for (const p of pointEls) {
+          p.style.padding = Math.max(12, 24 * scale).toFixed(1) + 'px ' + Math.max(16, 28 * scale).toFixed(1) + 'px';
+        }
+        for (const b of bulletEls) {
+          const sz = Math.max(38, baseBullet * scale).toFixed(1) + 'px';
+          b.style.minWidth = sz;
+          b.style.height = sz;
+          b.style.fontSize = Math.max(24, baseBulletFont * scale).toFixed(1) + 'px';
+        }
+        for (const t of textEls) {
+          t.style.fontSize = Math.max(30, baseText * scale).toFixed(1) + 'px';
+        }
+      }
+    })();
+  </script>
 </body>
 </html>`;
 }
