@@ -65,9 +65,9 @@ async function generateWithNvidia(prompt, apiKey) {
           model,
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.4,
-          max_tokens: 4096,
+          max_tokens: 8192,
         }),
-        signal: AbortSignal.timeout(90000),
+        signal: AbortSignal.timeout(120000),
       });
       if (!res.ok) {
         lastErr = new Error(`NVIDIA ${model} HTTP ${res.status}: ${await res.text()}`);
@@ -99,7 +99,7 @@ async function generateScript(topic) {
     throw new Error('NVIDIA_API_KEY ba GEMINI_API_KEY konotai .env e set kora nei');
   }
 
-  const prompt = `You are creating an educational Bengali video (up to 600 seconds / 10 minutes max, 9:16 vertical) for "ExamWarriors" (WBCS, WBSSC, SSC, Rail, Competitive Exams).
+  const prompt = `You are creating an educational Bengali video (up to 1200 seconds / 20 minutes max, 9:16 vertical) for "ExamWarriors" (WBCS, WBSSC, SSC, Rail, Competitive Exams).
 Input / Topic / Information: "${topic}"
 
 LANGUAGE & SCRIPT (CRITICAL):
@@ -109,7 +109,7 @@ LANGUAGE & SCRIPT (CRITICAL):
   - Slide 1: heading starts with "১। ...", narration starts with "এক। ..." followed by the full 1st news/item.
   - Slide 2: heading starts with "২। ...", narration starts with "দুই। ..." followed by the full 2nd news/item.
   - Slide 3: heading starts with "৩। ...", narration starts with "তিন। ..." followed by the full 3rd news/item (and so on: চার, পাঁচ).
-- **COVER 100% OF USER POST:** Now that you have up to 600 seconds (10 minutes), include EVERY single item, question, and fact from the user's input — do NOT skip or drop anything!
+- **COVER 100% OF USER POST:** Now that you have up to 1200 seconds (20 minutes), include EVERY single item, question, and fact from the user's input — do NOT skip or drop anything!
 - **ENDING:** At the very end of the last slide's narration, always end with: "ধন্যবাদ, পছন্দ হলে অবশ্যই শেয়ার করুন।" — no other extra intro or outro!
 - **100% WORD-FOR-WORD SYNC:** The "narration" MUST read ONLY the EXACT Bengali text shown on that slide ("heading" + every "point") word-for-word, without adding or skipping anything! (Only spell out numbers/acronyms in Bengali words inside "narration" so TTS pronounces them accurately, e.g., ১৯৪৯ -> উনিশশো উনপঞ্চাশ, WBCS -> ডব্লিউ বি সি এস).
 
@@ -117,12 +117,12 @@ FORMAT BY CONTENT TYPE (Detect automatically from the input):
 1. **IF INPUT IS MCQ / QUIZ:**
    - **Question Slide:** ("heading": "১। <exact Bengali question>", "points": ["A) <option 1>", "B) <option 2>", "C) <option 3>", "D) <option 4>"]). Narration starts with "এক।" and reads the exact question and all 4 options.
    - **Answer Slide:** ("heading": "✅ সঠিক উত্তর: <correct option>", "points": ["<exact explanation/fact from input if given>"]). Narration reads ONLY the answer and explanation shown on the slide (ending with "ধন্যবাদ।" on the last slide).
-   - If the input has multiple MCQs, number them ১, ২, ৩... up to 40 slides total so all items fit within 600 seconds.
+   - If the input has multiple MCQs, number them ১, ২, ৩... up to 80 slides total so all items fit within 1200 seconds.
 
 2. **IF INPUT IS CURRENT AFFAIRS, HISTORY, OR GENERAL TEXT:**
-   - Put each news/event in order as its own slide ("১। <short headline>", "২। <short headline>", "৩। <short headline>", up to 40 slides total) with the exact facts from the user's text in "points".
-   - Each slide's narration reads its number ("এক।", "দুই।", "তিন।") + the exact heading and points word-for-word, and the final slide ends with "ধন্যবাদ।".
-   - Only drop extra items from the end if the total would exceed 600 seconds (10 minutes).
+   - Put each news/event in order as its own slide ("১। <short headline>", "২। <short headline>", "৩। <short headline>", up to 80 slides total) with the exact facts from the user's text in "points".
+   - Each slide's narration reads its number ("এক।", "দুই।", "তিন।") + the exact heading and points word-for-word, and the final slide ends with "ধন্যবাদ, পছন্দ হলে অবশ্যই শেয়ার করুন।".
+   - Only drop extra items from the end if the total would exceed 1200 seconds (20 minutes).
 
 Return ONLY valid JSON (no markdown, no extra text) with this exact schema:
 {
@@ -138,7 +138,7 @@ Return ONLY valid JSON (no markdown, no extra text) with this exact schema:
   ]
 }
 
-Create as many slides as needed to cover the user's input completely (up to 40 slides max, total duration up to 600 seconds).`;
+Create as many slides as needed to cover the user's input completely (up to 80 slides max, total duration up to 1200 seconds).`;
 
   if (nvidiaKey) {
     return generateWithNvidia(prompt, nvidiaKey);
@@ -594,14 +594,14 @@ export async function generateReel(topic, options = {}) {
     const outputPath = path.join(workRoot, `${runId}.mp4`);
     await renderWithShotstack(script, slideDurations, voiceMp3Path, outputPath, shotstackKey);
 
-    if (totalDuration > 600) {
+    if (totalDuration > 1200) {
       const trimmedPath = path.join(workRoot, `${runId}_trim.mp4`);
-      await execFileAsync(ffmpegPath, ['-y', '-i', outputPath, '-t', '600', '-c', 'copy', trimmedPath]);
+      await execFileAsync(ffmpegPath, ['-y', '-i', outputPath, '-t', '1200', '-c', 'copy', trimmedPath]);
       await rm(outputPath, { force: true });
       await rm(tmpDir, { recursive: true, force: true });
       return {
         videoPath: trimmedPath,
-        durationSec: 600,
+        durationSec: 1200,
         title: script.title,
         caption: buildCaption(script.caption, script.title),
       };
@@ -692,9 +692,9 @@ export async function generateReel(topic, options = {}) {
     '-c',
     'copy',
   ];
-  if (totalDuration > 600) {
-    ffmpegArgs.push('-t', '600');
-    totalDuration = 600;
+  if (totalDuration > 1200) {
+    ffmpegArgs.push('-t', '1200');
+    totalDuration = 1200;
   }
   ffmpegArgs.push(outputPath);
 
