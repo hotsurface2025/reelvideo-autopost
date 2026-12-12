@@ -104,7 +104,7 @@ Input / Topic / Information: "${topic}"
 
 LANGUAGE & SCRIPT (CRITICAL):
 - ALL on-screen text ("title", "heading", "points", "caption") MUST be written in **BENGALI SCRIPT (বাংলা হরফ)** — NEVER use Romanized Bengali (Banglish) and avoid English sentences. Only short exam/code labels like "A)", "B)", "C)", "D)" or "WBCS" are allowed if needed.
-- **START DIRECTLY FROM MAIN NEWS/CONTENT:** Do NOT read the top video title/date header (e.g., "আজকের গুরুত্বপূর্ণ কারেন্ট অ্যাফেয়ার্স ১২ ডিসেম্বর ২০২৬") in the voiceover! Start directly from item 1.
+- **READ EVERYTHING INCLUDING HEADING:** If the user's post has a heading/title (e.g., "আজকের গুরুত্বপূর্ণ কারেন্ট অ্যাফেয়ার্স ১২ ডিসেম্বর ২০২৬"), Slide 1's "narration" MUST read that heading/title first, and then continue directly into item 1! Do NOT skip the heading or any text from the user's post.
 - **NUMBERED FLOW:** Number each news/item clearly in order:
   - Slide 1: heading starts with "১। ...", narration starts with "এক। ..." followed by the full 1st news/item.
   - Slide 2: heading starts with "২। ...", narration starts with "দুই। ..." followed by the full 2nd news/item.
