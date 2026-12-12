@@ -284,7 +284,7 @@ function slideHtml(script, slide, index, total) {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: 90px 64px 110px;
+    padding: 56px 52px 64px;
   }
   .top {
     display: flex;
@@ -292,70 +292,75 @@ function slideHtml(script, slide, index, total) {
     align-items: center;
   }
   .brand {
-    font-size: 36px;
+    font-size: 32px;
     font-weight: 800;
-    letter-spacing: 2px;
+    letter-spacing: 1.5px;
     color: #ffffff;
     background: rgba(255,255,255,0.08);
     border: 2px solid ${accent}88;
-    padding: 16px 32px;
+    padding: 12px 26px;
     border-radius: 999px;
   }
-  .badge {
+  .site-url {
     font-size: 28px;
     font-weight: 700;
-    letter-spacing: 1.5px;
-    color: #050814;
-    background: ${accent};
-    padding: 14px 28px;
+    color: ${accent};
+    background: rgba(255,255,255,0.06);
+    border: 2px solid rgba(255,255,255,0.16);
+    padding: 12px 24px;
     border-radius: 999px;
   }
   .title-wrap {
-    margin-top: 36px;
+    margin-top: 20px;
   }
   .kicker {
-    font-size: 30px;
+    font-size: 26px;
     color: ${accent};
     font-weight: 700;
-    margin-bottom: 16px;
+    margin-bottom: 10px;
   }
   .main-title {
-    font-size: 56px;
+    font-size: 46px;
     font-weight: 800;
     line-height: 1.25;
     color: #ffffff;
   }
   .card {
-    background: rgba(15, 23, 42, 0.78);
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    margin: 28px 0;
+    background: rgba(15, 23, 42, 0.82);
     border: 2px solid rgba(255,255,255,0.14);
     border-left: 10px solid ${accent};
     border-radius: 36px;
-    padding: 56px 48px;
+    padding: 52px 44px;
     box-shadow: 0 28px 60px rgba(0,0,0,0.45);
   }
   .slide-heading {
-    font-size: 48px;
+    font-size: 50px;
     font-weight: 800;
-    line-height: 1.3;
+    line-height: 1.32;
     color: ${accent};
-    margin-bottom: 42px;
+    margin-bottom: 38px;
   }
   .points {
     display: flex;
     flex-direction: column;
-    gap: ${isDense ? '20px' : '32px'};
+    gap: ${isDense ? '22px' : '34px'};
   }
   .point {
     display: flex;
     align-items: flex-start;
     gap: 22px;
     background: rgba(255,255,255,0.05);
-    padding: ${isDense ? '20px 26px' : '28px 30px'};
+    padding: ${isDense ? '22px 26px' : '30px 32px'};
     border-radius: 24px;
   }
   .bullet {
-    min-width: 52px;
-    height: 52px;
+    min-width: 54px;
+    height: 54px;
     border-radius: 16px;
     color: #050814;
     font-size: 30px;
@@ -366,19 +371,19 @@ function slideHtml(script, slide, index, total) {
     margin-top: 4px;
   }
   .ptext {
-    font-size: ${isDense ? '34px' : '40px'};
+    font-size: ${isDense ? '36px' : '42px'};
     font-weight: 600;
-    line-height: 1.38;
+    line-height: 1.4;
     color: #f1f5f9;
   }
   .footer {
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: 18px;
   }
   .progress-track {
     width: 100%;
-    height: 14px;
+    height: 12px;
     background: rgba(255,255,255,0.12);
     border-radius: 999px;
     overflow: hidden;
@@ -391,11 +396,12 @@ function slideHtml(script, slide, index, total) {
   }
   .cta {
     display: flex;
-    justify-content: space-between;
+    justify-content: center;
     align-items: center;
-    font-size: 30px;
-    color: #cbd5e1;
-    font-weight: 600;
+    text-align: center;
+    font-size: 27px;
+    color: #e2e8f0;
+    font-weight: 700;
   }
 </style>
 </head>
@@ -403,7 +409,7 @@ function slideHtml(script, slide, index, total) {
   <div>
     <div class="top">
       <div class="brand">EXAMWARRIORS</div>
-      <div class="badge">${escapeHtml(script.badge || 'SHORTS')}</div>
+      <div class="site-url">www.examwarriors.online</div>
     </div>
     <div class="title-wrap">
       <div class="kicker">SLIDE ${index + 1} / ${total}</div>
@@ -419,8 +425,7 @@ function slideHtml(script, slide, index, total) {
   <div class="footer">
     <div class="progress-track"><div class="progress-fill"></div></div>
     <div class="cta">
-      <span>Follow ExamWarriors</span>
-      <span>#ExamWarriors</span>
+      <span>Join Telegram link : https://t.me/examwarriors_online</span>
     </div>
   </div>
 </body>
