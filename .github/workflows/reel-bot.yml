@@ -1,0 +1,44 @@
+name: ExamWarriors Reel Bot
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: examwarriors-reel-bot
+  cancel-in-progress: false
+
+jobs:
+  run-reel-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium & system deps
+        run: npx playwright install --with-deps chromium
+
+      - name: Process pending Telegram messages & post to Facebook
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALLOWED_USERS: ${{ secrets.TELEGRAM_ALLOWED_USERS }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_MODEL: ${{ secrets.NVIDIA_MODEL }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
+          FB_HASHTAGS: ${{ secrets.FB_HASHTAGS }}
+          TTS_VOICE: ${{ secrets.TTS_VOICE }}
+          TTS_RATE: ${{ secrets.TTS_RATE }}
+        run: node bot.mjs --once

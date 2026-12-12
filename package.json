@@ -1,0 +1,19 @@
+{
+  "name": "examwarriors-reel-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node bot.mjs",
+    "once": "node bot.mjs --once",
+    "reel": "node make-reel.mjs",
+    "dry-run": "node make-reel.mjs --dry-run"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "ffmpeg-static": "^5.2.0",
+    "ffprobe-static": "^3.1.0",
+    "msedge-tts": "^2.0.4",
+    "playwright": "^1.52.0"
+  }
+}

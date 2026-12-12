@@ -1,0 +1,758 @@
+import 'dotenv/config';
+import { execFile } from 'node:child_process';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import ffmpegPath from 'ffmpeg-static';
+import ffprobeStatic from 'ffprobe-static';
+import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
+import { chromium } from 'playwright';
+
+const execFileAsync = promisify(execFile);
+
+const DEFAULT_HASHTAGS =
+  process.env.FB_HASHTAGS ||
+  '#ExamWarriors #rail #wbssc #ssc #competitiveexams';
+
+const ACCENTS = ['#38bdf8', '#fbbf24', '#34d399', '#a78bfa', '#fb7185', '#22d3ee'];
+
+function escapeHtml(text = '') {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function buildCaption(rawCaption = '', title = '') {
+  const base = rawCaption.trim() || title.trim();
+  const hasTag = base.includes('#ExamWarriors');
+  return hasTag ? base : `${base}\n\n${DEFAULT_HASHTAGS}`;
+}
+
+function extractJson(raw = '') {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  const jsonStr = start !== -1 && end !== -1 ? cleaned.slice(start, end + 1) : cleaned;
+  return JSON.parse(jsonStr);
+}
+
+async function generateWithNvidia(prompt, apiKey) {
+  const configured = process.env.NVIDIA_MODEL?.trim();
+  const defaults = [
+    'nvidia/nemotron-3-ultra-550b-a55b',
+    'nvidia/nemotron-3.5-lightning-30b-a3b',
+    'nvidia/nemotron-3.5-bolt-e4b',
+  ];
+  const models = [...new Set([configured, ...defaults].filter(Boolean))];
+
+  let lastErr;
+  for (const model of models) {
+    try {
+      const res = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.4,
+          max_tokens: 4096,
+        }),
+        signal: AbortSignal.timeout(90000),
+      });
+      if (!res.ok) {
+        lastErr = new Error(`NVIDIA ${model} HTTP ${res.status}: ${await res.text()}`);
+        continue;
+      }
+      const data = await res.json();
+      const raw = data?.choices?.[0]?.message?.content;
+      if (!raw) {
+        lastErr = new Error(`NVIDIA ${model} empty response`);
+        continue;
+      }
+      const parsed = extractJson(raw);
+      if (!Array.isArray(parsed.slides) || parsed.slides.length === 0) {
+        lastErr = new Error(`NVIDIA ${model} invalid slides`);
+        continue;
+      }
+      return parsed;
+    } catch (err) {
+      lastErr = new Error(`NVIDIA ${model}: ${err.message}`);
+    }
+  }
+  throw lastErr || new Error('NVIDIA API failed');
+}
+
+async function generateScript(topic) {
+  const nvidiaKey = process.env.NVIDIA_API_KEY?.trim();
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!nvidiaKey && !geminiKey) {
+    throw new Error('NVIDIA_API_KEY ba GEMINI_API_KEY konotai .env e set kora nei');
+  }
+
+  const prompt = `You are creating an educational Bengali video (up to 600 seconds / 10 minutes max, 9:16 vertical) for "ExamWarriors" (WBCS, WBSSC, SSC, Rail, Competitive Exams).
+Input / Topic / Information: "${topic}"
+
+LANGUAGE & SCRIPT (CRITICAL):
+- ALL on-screen text ("title", "heading", "points", "caption") MUST be written in **BENGALI SCRIPT (বাংলা হরফ)** — NEVER use Romanized Bengali (Banglish) and avoid English sentences. Only short exam/code labels like "A)", "B)", "C)", "D)" or "WBCS" are allowed if needed.
+- **START DIRECTLY FROM MAIN NEWS/CONTENT:** Do NOT read the top video title/date header (e.g., "আজকের গুরুত্বপূর্ণ কারেন্ট অ্যাফেয়ার্স ১২ ডিসেম্বর ২০২৬") in the voiceover! Start directly from item 1.
+- **NUMBERED FLOW:** Number each news/item clearly in order:
+  - Slide 1: heading starts with "১। ...", narration starts with "এক। ..." followed by the full 1st news/item.
+  - Slide 2: heading starts with "২। ...", narration starts with "দুই। ..." followed by the full 2nd news/item.
+  - Slide 3: heading starts with "৩। ...", narration starts with "তিন। ..." followed by the full 3rd news/item (and so on: চার, পাঁচ).
+- **COVER 100% OF USER POST:** Now that you have up to 600 seconds (10 minutes), include EVERY single item, question, and fact from the user's input — do NOT skip or drop anything!
+- **ENDING:** At the very end of the last slide's narration, always end with: "ধন্যবাদ, পছন্দ হলে অবশ্যই শেয়ার করুন।" — no other extra intro or outro!
+- **100% WORD-FOR-WORD SYNC:** The "narration" MUST read ONLY the EXACT Bengali text shown on that slide ("heading" + every "point") word-for-word, without adding or skipping anything! (Only spell out numbers/acronyms in Bengali words inside "narration" so TTS pronounces them accurately, e.g., ১৯৪৯ -> উনিশশো উনপঞ্চাশ, WBCS -> ডব্লিউ বি সি এস).
+
+FORMAT BY CONTENT TYPE (Detect automatically from the input):
+1. **IF INPUT IS MCQ / QUIZ:**
+   - **Question Slide:** ("heading": "১। <exact Bengali question>", "points": ["A) <option 1>", "B) <option 2>", "C) <option 3>", "D) <option 4>"]). Narration starts with "এক।" and reads the exact question and all 4 options.
+   - **Answer Slide:** ("heading": "✅ সঠিক উত্তর: <correct option>", "points": ["<exact explanation/fact from input if given>"]). Narration reads ONLY the answer and explanation shown on the slide (ending with "ধন্যবাদ।" on the last slide).
+   - If the input has multiple MCQs, number them ১, ২, ৩... up to 40 slides total so all items fit within 600 seconds.
+
+2. **IF INPUT IS CURRENT AFFAIRS, HISTORY, OR GENERAL TEXT:**
+   - Put each news/event in order as its own slide ("১। <short headline>", "২। <short headline>", "৩। <short headline>", up to 40 slides total) with the exact facts from the user's text in "points".
+   - Each slide's narration reads its number ("এক।", "দুই।", "তিন।") + the exact heading and points word-for-word, and the final slide ends with "ধন্যবাদ।".
+   - Only drop extra items from the end if the total would exceed 600 seconds (10 minutes).
+
+Return ONLY valid JSON (no markdown, no extra text) with this exact schema:
+{
+  "title": "Catchy short Bengali hook title in বাংলা হরফ (max 55 chars)",
+  "badge": "MCQ QUIZ or CURRENT AFFAIRS or ON THIS DAY",
+  "caption": "2-line engaging Bengali Facebook Reel caption in বাংলা হরফ with call-to-action (no hashtags)",
+  "slides": [
+    {
+      "heading": "Bengali slide heading in বাংলা হরফ (max 55 chars)",
+      "points": ["Bengali point 1 in বাংলা হরফ", "Bengali point 2 in বাংলা হরফ"],
+      "narration": "Pure Bengali script narration reading the exact heading and ALL points on this slide 100% (20 to 40 words, no English letters, no digits, no emojis)"
+    }
+  ]
+}
+
+Create as many slides as needed to cover the user's input completely (up to 40 slides max, total duration up to 600 seconds).`;
+
+  if (nvidiaKey) {
+    return generateWithNvidia(prompt, nvidiaKey);
+  }
+
+  const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  let lastErr;
+  for (const model of models) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.4,
+          },
+        }),
+      }
+    );
+    if (!res.ok) {
+      lastErr = new Error(`Gemini ${model} HTTP ${res.status}: ${await res.text()}`);
+      continue;
+    }
+    const data = await res.json();
+    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!raw) {
+      lastErr = new Error(`Gemini ${model} empty response`);
+      continue;
+    }
+    const parsed = extractJson(raw);
+    if (!Array.isArray(parsed.slides) || parsed.slides.length === 0) {
+      throw new Error('Gemini invalid slides');
+    }
+    return parsed;
+  }
+  throw lastErr || new Error('Gemini failed');
+}
+
+function getSampleScript(topic) {
+  return {
+    title: topic || 'আজকের গুরুত্বপূর্ণ GK আপডেট',
+    badge: 'GK SHORTS',
+    caption: `📚 ${topic || 'আজকের গুরুত্বপূর্ণ GK'} — পরীক্ষার আগে এক নজরে দেখে নিন!`,
+    slides: [
+      {
+        heading: 'আজকের বিশেষ প্রশ্ন ও তথ্য',
+        points: [
+          'WBCS, PSC, SSC ও Rail পরীক্ষার জন্য গুরুত্বপূর্ণ',
+          'মাত্র ৩০ সেকেন্ডে ঝালিয়ে নিন জরুরি পয়েন্ট',
+        ],
+        narration:
+          'নমস্কার বন্ধুরা, এক্সাম ওয়ারিয়র্স শর্টসে স্বাগতম। আজ আমরা জানবো পরীক্ষার জন্য অত্যন্ত গুরুত্বপূর্ণ কিছু তথ্য।',
+      },
+      {
+        heading: 'গুরুত্বপূর্ণ তথ্য ১',
+        points: [
+          'ভারতের সংবিধান গৃহীত হয় ২৬ নভেম্বর ১৯৪৯',
+          'কার্যকর হয় ২৬ জানুয়ারি ১৯৫০ সালে',
+        ],
+        narration:
+          'ভারতের সংবিধান গৃহীত হয়েছিল উনিশশো ঊনপঞ্চাশ সালের ছাব্বিশে নভেম্বর এবং কার্যকর হয় উনিশশো পঞ্চাশ সালের ছাব্বিশে জানুয়ারি।',
+      },
+      {
+        heading: 'নিয়মিত আপডেট পেতে ফলো করুন',
+        points: [
+          'ভিডিওটি সেভ ও শেয়ার করুন বন্ধুদের সাথে',
+          'প্রতিদিন চাকরির ও জিকে আপডেট পাবেন এখানেই',
+        ],
+        narration:
+          'নিয়মিত চাকরির খবর ও জিকে আপডেট পেতে এখনই আমাদের পেজটি ফলো করুন এবং ভিডিওটি শেয়ার করুন।',
+      },
+    ],
+  };
+}
+
+async function getAudioDuration(filePath) {
+  const { stdout } = await execFileAsync(ffprobeStatic.path, [
+    '-v',
+    'error',
+    '-show_entries',
+    'format=duration',
+    '-of',
+    'default=noprint_wrappers=1:nokey=1',
+    filePath,
+  ]);
+  const sec = parseFloat(stdout.trim());
+  return Number.isFinite(sec) && sec > 0 ? sec : 4;
+}
+
+async function synthesizeSlideAudio(text, outMp3) {
+  const tts = new MsEdgeTTS();
+  const voice = process.env.TTS_VOICE || 'bn-IN-TanishaaNeural';
+  const rate = process.env.TTS_RATE || '+8%';
+  const cleanText = String(text || '')
+    .replace(/[*#_`~|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
+  const { audioStream } = await tts.toStream(cleanText, { rate });
+  const chunks = [];
+  for await (const chunk of audioStream) {
+    chunks.push(chunk);
+  }
+  await writeFile(outMp3, Buffer.concat(chunks));
+  return getAudioDuration(outMp3);
+}
+
+function slideHtml(script, slide, index, total) {
+  const accent = ACCENTS[index % ACCENTS.length];
+  const progressPct = Math.round(((index + 1) / total) * 100);
+  const pts = slide.points || [];
+  const isDense = pts.length >= 4;
+  const pointsHtml = pts
+    .map((pt, i) => {
+      const optMatch = String(pt).match(/^([A-D])\)\s*([\s\S]+)$/i);
+      const badge = optMatch ? optMatch[1].toUpperCase() : i + 1;
+      const body = optMatch ? optMatch[2] : pt;
+      return `
+      <div class="point">
+        <div class="bullet" style="background:${accent};">${escapeHtml(badge)}</div>
+        <div class="ptext">${escapeHtml(body)}</div>
+      </div>`;
+    })
+    .join('');
+
+  return `<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1080px;
+    height: 1920px;
+    font-family: 'Noto Sans Bengali', 'Nirmala UI', 'Vrinda', 'Segoe UI', sans-serif;
+    background: radial-gradient(circle at 20% 15%, ${accent}33 0%, transparent 45%),
+                radial-gradient(circle at 85% 80%, #1d4ed833 0%, transparent 50%),
+                linear-gradient(165deg, #050814 0%, #0b132b 55%, #060a18 100%);
+    color: #f8fafc;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 90px 64px 110px;
+  }
+  .top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .brand {
+    font-size: 36px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    color: #ffffff;
+    background: rgba(255,255,255,0.08);
+    border: 2px solid ${accent}88;
+    padding: 16px 32px;
+    border-radius: 999px;
+  }
+  .badge {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    color: #050814;
+    background: ${accent};
+    padding: 14px 28px;
+    border-radius: 999px;
+  }
+  .title-wrap {
+    margin-top: 36px;
+  }
+  .kicker {
+    font-size: 30px;
+    color: ${accent};
+    font-weight: 700;
+    margin-bottom: 16px;
+  }
+  .main-title {
+    font-size: 56px;
+    font-weight: 800;
+    line-height: 1.25;
+    color: #ffffff;
+  }
+  .card {
+    background: rgba(15, 23, 42, 0.78);
+    border: 2px solid rgba(255,255,255,0.14);
+    border-left: 10px solid ${accent};
+    border-radius: 36px;
+    padding: 56px 48px;
+    box-shadow: 0 28px 60px rgba(0,0,0,0.45);
+  }
+  .slide-heading {
+    font-size: 48px;
+    font-weight: 800;
+    line-height: 1.3;
+    color: ${accent};
+    margin-bottom: 42px;
+  }
+  .points {
+    display: flex;
+    flex-direction: column;
+    gap: ${isDense ? '20px' : '32px'};
+  }
+  .point {
+    display: flex;
+    align-items: flex-start;
+    gap: 22px;
+    background: rgba(255,255,255,0.05);
+    padding: ${isDense ? '20px 26px' : '28px 30px'};
+    border-radius: 24px;
+  }
+  .bullet {
+    min-width: 52px;
+    height: 52px;
+    border-radius: 16px;
+    color: #050814;
+    font-size: 30px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 4px;
+  }
+  .ptext {
+    font-size: ${isDense ? '34px' : '40px'};
+    font-weight: 600;
+    line-height: 1.38;
+    color: #f1f5f9;
+  }
+  .footer {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .progress-track {
+    width: 100%;
+    height: 14px;
+    background: rgba(255,255,255,0.12);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    width: ${progressPct}%;
+    height: 100%;
+    background: ${accent};
+    border-radius: 999px;
+  }
+  .cta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 30px;
+    color: #cbd5e1;
+    font-weight: 600;
+  }
+</style>
+</head>
+<body>
+  <div>
+    <div class="top">
+      <div class="brand">EXAMWARRIORS</div>
+      <div class="badge">${escapeHtml(script.badge || 'SHORTS')}</div>
+    </div>
+    <div class="title-wrap">
+      <div class="kicker">SLIDE ${index + 1} / ${total}</div>
+      <div class="main-title">${escapeHtml(script.title)}</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="slide-heading">${escapeHtml(slide.heading)}</div>
+    <div class="points">${pointsHtml}</div>
+  </div>
+
+  <div class="footer">
+    <div class="progress-track"><div class="progress-fill"></div></div>
+    <div class="cta">
+      <span>Follow ExamWarriors</span>
+      <span>#ExamWarriors</span>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+async function renderWithShotstack(script, slideDurations, voiceMp3Path, outMp4Path, apiKey) {
+  const env = (process.env.SHOTSTACK_ENV || 'v1').trim();
+  const baseUrl = `https://api.shotstack.io/edit/${env}`;
+
+  let cursor = 0;
+  const clips = script.slides.map((slide, i) => {
+    const length = Number(slideDurations[i].toFixed(2));
+    const fullHtml = slideHtml(script, slide, i, script.slides.length);
+    const cssMatch = fullHtml.match(/<style>([\s\S]*?)<\/style>/i);
+    const bodyMatch = fullHtml.match(/<body>([\s\S]*?)<\/body>/i);
+    const css = `@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@600;700;800&display=swap');\n${cssMatch ? cssMatch[1] : ''}`;
+    const html = bodyMatch ? bodyMatch[1] : fullHtml;
+
+    const clip = {
+      asset: {
+        type: 'html',
+        html,
+        css,
+        width: 1080,
+        height: 1920,
+      },
+      start: Number(cursor.toFixed(2)),
+      length,
+      transition: { in: 'fade', out: 'fade' },
+    };
+    cursor += length;
+    return clip;
+  });
+
+  const payload = {
+    timeline: {
+      background: '#050814',
+      tracks: [{ clips }],
+    },
+    output: {
+      format: 'mp4',
+      size: { width: 1080, height: 1920 },
+      fps: 30,
+    },
+  };
+
+  const startRes = await fetch(`${baseUrl}/render`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(30000),
+  });
+  const startData = await startRes.json();
+  if (!startRes.ok || !startData?.response?.id) {
+    throw new Error(`Shotstack render start failed (${startRes.status}): ${JSON.stringify(startData)}`);
+  }
+
+  const renderId = startData.response.id;
+  let videoUrl = '';
+  for (let attempt = 0; attempt < 60; attempt++) {
+    await new Promise((r) => setTimeout(r, 2500));
+    const pollRes = await fetch(`${baseUrl}/render/${renderId}`, {
+      headers: { 'x-api-key': apiKey },
+      signal: AbortSignal.timeout(20000),
+    });
+    const pollData = await pollRes.json();
+    const status = pollData?.response?.status;
+    if (status === 'done') {
+      videoUrl = pollData.response.url;
+      break;
+    }
+    if (status === 'failed') {
+      throw new Error(`Shotstack render failed: ${pollData?.response?.error || JSON.stringify(pollData)}`);
+    }
+  }
+  if (!videoUrl) {
+    throw new Error('Shotstack render timed out');
+  }
+
+  const dlRes = await fetch(videoUrl, { signal: AbortSignal.timeout(60000) });
+  if (!dlRes.ok) {
+    throw new Error(`Shotstack download failed: HTTP ${dlRes.status}`);
+  }
+  const rawMp4Path = `${outMp4Path}.shotstack.mp4`;
+  await writeFile(rawMp4Path, Buffer.from(await dlRes.arrayBuffer()));
+
+  await execFileAsync(ffmpegPath, [
+    '-y',
+    '-i',
+    rawMp4Path,
+    '-i',
+    voiceMp3Path,
+    '-c:v',
+    'copy',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '192k',
+    '-ar',
+    '44100',
+    '-shortest',
+    outMp4Path,
+  ]);
+  await rm(rawMp4Path, { force: true });
+}
+
+export async function generateReel(topic, options = {}) {
+  const workRoot = options.outDir || path.resolve('out');
+  const runId = `reel_${Date.now()}`;
+  const tmpDir = path.join(workRoot, 'tmp_' + runId);
+  await mkdir(tmpDir, { recursive: true });
+
+  const script = options.sample ? getSampleScript(topic) : await generateScript(topic);
+  const shotstackKey = process.env.SHOTSTACK_API_KEY?.trim();
+
+  if (shotstackKey) {
+    const slideDurations = [];
+    const paddedMp3Paths = [];
+    let totalDuration = 0;
+
+    for (let i = 0; i < script.slides.length; i++) {
+      const slide = script.slides[i];
+      const rawMp3 = path.join(tmpDir, `slide_${i}.mp3`);
+      const padMp3 = path.join(tmpDir, `pad_${i}.mp3`);
+      const audioSec = await synthesizeSlideAudio(slide.narration, rawMp3);
+      const segDuration = Math.max(2.5, audioSec + 0.35);
+
+      await execFileAsync(ffmpegPath, [
+        '-y',
+        '-i',
+        rawMp3,
+        '-af',
+        `apad=whole_dur=${segDuration.toFixed(2)}`,
+        '-t',
+        segDuration.toFixed(2),
+        '-c:a',
+        'libmp3lame',
+        '-b:a',
+        '192k',
+        padMp3,
+      ]);
+
+      slideDurations.push(segDuration);
+      paddedMp3Paths.push(padMp3);
+      totalDuration += segDuration;
+    }
+
+    const audioListFile = path.join(tmpDir, 'audio_concat.txt');
+    await writeFile(
+      audioListFile,
+      paddedMp3Paths.map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n')
+    );
+    const voiceMp3Path = path.join(tmpDir, 'voice_full.mp3');
+    await execFileAsync(ffmpegPath, [
+      '-y',
+      '-f',
+      'concat',
+      '-safe',
+      '0',
+      '-i',
+      audioListFile,
+      '-c',
+      'copy',
+      voiceMp3Path,
+    ]);
+
+    const outputPath = path.join(workRoot, `${runId}.mp4`);
+    await renderWithShotstack(script, slideDurations, voiceMp3Path, outputPath, shotstackKey);
+
+    if (totalDuration > 600) {
+      const trimmedPath = path.join(workRoot, `${runId}_trim.mp4`);
+      await execFileAsync(ffmpegPath, ['-y', '-i', outputPath, '-t', '600', '-c', 'copy', trimmedPath]);
+      await rm(outputPath, { force: true });
+      await rm(tmpDir, { recursive: true, force: true });
+      return {
+        videoPath: trimmedPath,
+        durationSec: 600,
+        title: script.title,
+        caption: buildCaption(script.caption, script.title),
+      };
+    }
+
+    await rm(tmpDir, { recursive: true, force: true });
+    return {
+      videoPath: outputPath,
+      durationSec: Number(totalDuration.toFixed(1)),
+      title: script.title,
+      caption: buildCaption(script.caption, script.title),
+    };
+  }
+
+  const browser = await chromium.launch({ headless: true });
+
+  const segmentPaths = [];
+  let totalDuration = 0;
+
+  try {
+    const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
+    for (let i = 0; i < script.slides.length; i++) {
+      const slide = script.slides[i];
+      const pngPath = path.join(tmpDir, `slide_${i}.png`);
+      const mp3Path = path.join(tmpDir, `slide_${i}.mp3`);
+      const segPath = path.join(tmpDir, `seg_${i}.mp4`);
+
+      await page.setContent(slideHtml(script, slide, i, script.slides.length), {
+        waitUntil: 'load',
+      });
+      await page.screenshot({ path: pngPath });
+
+      const audioSec = await synthesizeSlideAudio(slide.narration, mp3Path);
+      const segDuration = Math.max(2.5, audioSec + 0.35);
+      totalDuration += segDuration;
+
+      await execFileAsync(ffmpegPath, [
+        '-y',
+        '-loop',
+        '1',
+        '-i',
+        pngPath,
+        '-i',
+        mp3Path,
+        '-t',
+        segDuration.toFixed(2),
+        '-r',
+        '30',
+        '-c:v',
+        'libx264',
+        '-tune',
+        'stillimage',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '128k',
+        '-ar',
+        '44100',
+        '-af',
+        'apad',
+        '-shortest',
+        segPath,
+      ]);
+
+      segmentPaths.push(segPath);
+    }
+  } finally {
+    await browser.close();
+  }
+
+  const concatFile = path.join(tmpDir, 'concat.txt');
+  await writeFile(
+    concatFile,
+    segmentPaths.map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n')
+  );
+
+  const outputPath = path.join(workRoot, `${runId}.mp4`);
+  const ffmpegArgs = [
+    '-y',
+    '-f',
+    'concat',
+    '-safe',
+    '0',
+    '-i',
+    concatFile,
+    '-c',
+    'copy',
+  ];
+  if (totalDuration > 600) {
+    ffmpegArgs.push('-t', '600');
+    totalDuration = 600;
+  }
+  ffmpegArgs.push(outputPath);
+
+  await execFileAsync(ffmpegPath, ffmpegArgs);
+
+  // Enforce minimum 10s for FB Reels if audio was very short
+  if (totalDuration < 10) {
+    const paddedPath = path.join(workRoot, `${runId}_padded.mp4`);
+    const padSec = (10.5 - totalDuration).toFixed(2);
+    await execFileAsync(ffmpegPath, [
+      '-y',
+      '-i',
+      outputPath,
+      '-vf',
+      `tpad=stop_mode=clone:stop_duration=${padSec}`,
+      '-af',
+      'apad=whole_dur=10.5',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '128k',
+      paddedPath,
+    ]);
+    await rm(outputPath, { force: true });
+    await rm(tmpDir, { recursive: true, force: true });
+    return {
+      videoPath: paddedPath,
+      durationSec: 10.5,
+      title: script.title,
+      caption: buildCaption(script.caption, script.title),
+    };
+  }
+
+  await rm(tmpDir, { recursive: true, force: true });
+  return {
+    videoPath: outputPath,
+    durationSec: Number(totalDuration.toFixed(1)),
+    title: script.title,
+    caption: buildCaption(script.caption, script.title),
+  };
+}
+
+// CLI entry: node make-reel.mjs "topic" [--dry-run] [--sample]
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {
+  const args = process.argv.slice(2);
+  const sample = args.includes('--sample');
+  const dryRun = args.includes('--dry-run');
+  const topic = args.filter((a) => !a.startsWith('--')).join(' ').trim() || 'WBCS Current Affairs';
+
+  const result = await generateReel(topic, { sample });
+  console.log('Generated Reel:', result);
+  if (!dryRun && process.env.FB_PAGE_ACCESS_TOKEN && process.env.FB_PAGE_ID) {
+    const { uploadReelToFacebook } = await import('./fb.mjs');
+    const fbRes = await uploadReelToFacebook(result.videoPath, result.caption);
+    console.log('Facebook Reel published:', fbRes);
+  }
+}
