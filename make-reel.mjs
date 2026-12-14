@@ -15,6 +15,25 @@ const DEFAULT_HASHTAGS =
   '#ExamWarriors #rail #wbssc #ssc #competitiveexams';
 
 const ACCENTS = ['#38bdf8', '#fbbf24', '#34d399', '#a78bfa', '#fb7185', '#22d3ee'];
+const FINAL_OUTRO = 'ধন্যবাদ, আমাদের সাথে জুড়ে থাকতে অবশ্যই চ্যানেলটা ফলো করুন।';
+
+function applyFinalOutro(script) {
+  if (!script || !Array.isArray(script.slides) || script.slides.length === 0) {
+    return script;
+  }
+  const lastSlide = script.slides[script.slides.length - 1];
+  let narration = String(lastSlide.narration || '').trim();
+  narration = narration
+    .replace(/\s*ধন্যবাদ[,\s।]*পছন্দ হলে অবশ্যই শেয়ার করুন[।.]?\s*$/u, '')
+    .replace(/\s*ধন্যবাদ[,\s।]*আমাদের সাথে জুড়ে থাকতে অবশ্যই চ্যানেলটা ফলো করুন[।.]?\s*$/u, '')
+    .replace(/\s*ধন্যবাদ[।.]?\s*$/u, '')
+    .trim();
+  if (narration && !/[।.!?]$/.test(narration)) {
+    narration += '।';
+  }
+  lastSlide.narration = narration ? `${narration} ${FINAL_OUTRO}` : FINAL_OUTRO;
+  return script;
+}
 
 function escapeHtml(text = '') {
   return String(text)
@@ -104,36 +123,31 @@ Input / Topic / Information: "${topic}"
 
 LANGUAGE & SCRIPT (CRITICAL):
 - ALL on-screen text ("title", "heading", "points", "caption") MUST be written in **BENGALI SCRIPT (বাংলা হরফ)** — NEVER use Romanized Bengali (Banglish) and avoid English sentences. Only short exam/code labels like "A)", "B)", "C)", "D)" or "WBCS" are allowed if needed.
-- **READ EVERYTHING INCLUDING HEADING:** If the user's post has a heading/title (e.g., "আজকের গুরুত্বপূর্ণ কারেন্ট অ্যাফেয়ার্স ১২ ডিসেম্বর ২০২৬"), Slide 1's "narration" MUST read that heading/title first, and then continue directly into item 1! Do NOT skip the heading or any text from the user's post.
-- **NUMBERED FLOW:** Number each news/item clearly in order:
-  - Slide 1: heading starts with "১। ...", narration starts with "এক। ..." followed by the full 1st news/item.
-  - Slide 2: heading starts with "২। ...", narration starts with "দুই। ..." followed by the full 2nd news/item.
-  - Slide 3: heading starts with "৩। ...", narration starts with "তিন। ..." followed by the full 3rd news/item (and so on: চার, পাঁচ).
+- **NO PRE-SET VOICE / NO EXTRA INTRO OR OUTRO:** Do NOT add ANY pre-set greeting, welcome, channel intro, hook, filler, commentary, or call-to-action (such as "নমস্কার বন্ধুরা", "স্বাগতম", "আজ আমরা জানবো", "পছন্দ হলে শেয়ার করুন", "লাইক করুন", "ধন্যবাদ", etc.) to ANY slide's "narration". The ending line is added automatically by code after the last slide.
+- **READ ONLY WHAT IS WRITTEN (100% WORD-FOR-WORD):** Every slide's "narration" MUST read ONLY the exact Bengali text written on that slide ("heading" + every "point", and on Slide 1 the user post's own heading/title if present in the input) word-for-word, without adding or skipping anything! (Only spell out numbers/acronyms in Bengali words inside "narration" so TTS pronounces them accurately, e.g., ১৯৪৯ -> উনিশশো উনপঞ্চাশ, WBCS -> ডব্লিউ বি সি এস).
 - **COVER 100% OF USER POST:** Now that you have up to 1200 seconds (20 minutes), include EVERY single item, question, and fact from the user's input — do NOT skip or drop anything!
-- **ENDING:** At the very end of the last slide's narration, always end with: "ধন্যবাদ, পছন্দ হলে অবশ্যই শেয়ার করুন।" — no other extra intro or outro!
-- **100% WORD-FOR-WORD SYNC:** The "narration" MUST read ONLY the EXACT Bengali text shown on that slide ("heading" + every "point") word-for-word, without adding or skipping anything! (Only spell out numbers/acronyms in Bengali words inside "narration" so TTS pronounces them accurately, e.g., ১৯৪৯ -> উনিশশো উনপঞ্চাশ, WBCS -> ডব্লিউ বি সি এস).
 
 FORMAT BY CONTENT TYPE (Detect automatically from the input):
 1. **IF INPUT IS MCQ / QUIZ:**
-   - **Question Slide:** ("heading": "১। <exact Bengali question>", "points": ["A) <option 1>", "B) <option 2>", "C) <option 3>", "D) <option 4>"]). Narration starts with "এক।" and reads the exact question and all 4 options.
-   - **Answer Slide:** ("heading": "✅ সঠিক উত্তর: <correct option>", "points": ["<exact explanation/fact from input if given>"]). Narration reads ONLY the answer and explanation shown on the slide (ending with "ধন্যবাদ।" on the last slide).
+   - **Question Slide:** ("heading": "১। <exact Bengali question>", "points": ["A) <option 1>", "B) <option 2>", "C) <option 3>", "D) <option 4>"]). Narration reads ONLY the exact question and options shown on the slide.
+   - **Answer Slide:** ("heading": "✅ সঠিক উত্তর: <correct option>", "points": ["<exact explanation/fact from input if given>"]). Narration reads ONLY the exact answer and explanation shown on the slide.
    - If the input has multiple MCQs, number them ১, ২, ৩... up to 80 slides total so all items fit within 1200 seconds.
 
 2. **IF INPUT IS CURRENT AFFAIRS, HISTORY, OR GENERAL TEXT:**
    - Put each news/event in order as its own slide ("১। <short headline>", "২। <short headline>", "৩। <short headline>", up to 80 slides total) with the exact facts from the user's text in "points".
-   - Each slide's narration reads its number ("এক।", "দুই।", "তিন।") + the exact heading and points word-for-word, and the final slide ends with "ধন্যবাদ, পছন্দ হলে অবশ্যই শেয়ার করুন।".
+   - Each slide's narration reads ONLY the exact heading and points shown on that slide word-for-word (no extra intro, no extra outro).
    - Only drop extra items from the end if the total would exceed 1200 seconds (20 minutes).
 
 Return ONLY valid JSON (no markdown, no extra text) with this exact schema:
 {
-  "title": "Catchy short Bengali hook title in বাংলা হরফ (max 55 chars)",
+  "title": "Exact heading from user input in বাংলা হরফ if present, otherwise short topic title (max 55 chars)",
   "badge": "MCQ QUIZ or CURRENT AFFAIRS or ON THIS DAY",
   "caption": "2-line engaging Bengali Facebook Reel caption in বাংলা হরফ with call-to-action (no hashtags)",
   "slides": [
     {
       "heading": "Bengali slide heading in বাংলা হরফ (max 55 chars)",
       "points": ["Bengali point 1 in বাংলা হরফ", "Bengali point 2 in বাংলা হরফ"],
-      "narration": "Pure Bengali script narration reading the exact heading and ALL points on this slide 100% (20 to 40 words, no English letters, no digits, no emojis)"
+      "narration": "Pure Bengali script narration reading ONLY the exact text on this slide word-for-word (no extra intro/outro, no English letters, no digits, no emojis)"
     }
   ]
 }
@@ -190,10 +204,9 @@ function getSampleScript(topic) {
         heading: 'আজকের বিশেষ প্রশ্ন ও তথ্য',
         points: [
           'WBCS, PSC, SSC ও Rail পরীক্ষার জন্য গুরুত্বপূর্ণ',
-          'মাত্র ৩০ সেকেন্ডে ঝালিয়ে নিন জরুরি পয়েন্ট',
         ],
         narration:
-          'নমস্কার বন্ধুরা, এক্সাম ওয়ারিয়র্স শর্টসে স্বাগতম। আজ আমরা জানবো পরীক্ষার জন্য অত্যন্ত গুরুত্বপূর্ণ কিছু তথ্য।',
+          'আজকের বিশেষ প্রশ্ন ও তথ্য। ডব্লিউ বি সি এস, পি এস সি, এস এস সি ও রেল পরীক্ষার জন্য গুরুত্বপূর্ণ।',
       },
       {
         heading: 'গুরুত্বপূর্ণ তথ্য ১',
@@ -202,16 +215,7 @@ function getSampleScript(topic) {
           'কার্যকর হয় ২৬ জানুয়ারি ১৯৫০ সালে',
         ],
         narration:
-          'ভারতের সংবিধান গৃহীত হয়েছিল উনিশশো ঊনপঞ্চাশ সালের ছাব্বিশে নভেম্বর এবং কার্যকর হয় উনিশশো পঞ্চাশ সালের ছাব্বিশে জানুয়ারি।',
-      },
-      {
-        heading: 'নিয়মিত আপডেট পেতে ফলো করুন',
-        points: [
-          'ভিডিওটি সেভ ও শেয়ার করুন বন্ধুদের সাথে',
-          'প্রতিদিন চাকরির ও জিকে আপডেট পাবেন এখানেই',
-        ],
-        narration:
-          'নিয়মিত চাকরির খবর ও জিকে আপডেট পেতে এখনই আমাদের পেজটি ফলো করুন এবং ভিডিওটি শেয়ার করুন।',
+          'গুরুত্বপূর্ণ তথ্য এক। ভারতের সংবিধান গৃহীত হয় ছাব্বিশে নভেম্বর উনিশশো ঊনপঞ্চাশ, কার্যকর হয় ছাব্বিশে জানুয়ারি উনিশশো পঞ্চাশ সালে।',
       },
     ],
   };
@@ -606,7 +610,9 @@ export async function generateReel(topic, options = {}) {
   const tmpDir = path.join(workRoot, 'tmp_' + runId);
   await mkdir(tmpDir, { recursive: true });
 
-  const script = options.sample ? getSampleScript(topic) : await generateScript(topic);
+  const script = applyFinalOutro(
+    options.sample ? getSampleScript(topic) : await generateScript(topic)
+  );
   const shotstackKey = process.env.SHOTSTACK_API_KEY?.trim();
 
   if (shotstackKey) {
