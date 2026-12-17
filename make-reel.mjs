@@ -173,6 +173,7 @@ LANGUAGE & SCRIPT (CRITICAL):
 - ALL on-screen text ("title", "heading", "points", "caption") MUST be written in **BENGALI SCRIPT (বাংলা হরফ)** — NEVER use Romanized Bengali (Banglish) and avoid English sentences. Only short exam/code labels like "A)", "B)", "C)", "D)" or "WBCS" are allowed if needed.
 - **NO PRE-SET VOICE / NO EXTRA INTRO OR OUTRO:** Do NOT add ANY pre-set greeting, welcome, channel intro, hook, filler, commentary, or call-to-action (such as "নমস্কার বন্ধুরা", "স্বাগতম", "আজ আমরা জানবো", "পছন্দ হলে শেয়ার করুন", "লাইক করুন", "ধন্যবাদ", etc.) to ANY slide's "narration". The ending line is added automatically by code after the last slide.
 - **READ ONLY WHAT IS WRITTEN (100% WORD-FOR-WORD):** Every slide's "narration" MUST read ONLY the exact Bengali text written on that slide ("heading" + every "point", and on Slide 1 the user post's own heading/title if present in the input) word-for-word, without adding or skipping anything! (Only spell out numbers/acronyms in Bengali words inside "narration" so TTS pronounces them accurately, e.g., ১৯৪৯ -> উনিশশো উনপঞ্চাশ, WBCS -> ডব্লিউ বি সি এস).
+- **CLEAR LETTER & OPTION PRONUNCIATION:** When reading option labels ("A)", "B)", "C)", "D)" -> "এ।", "বি।", "সি।", "ডি।", or "ক)", "খ)", "গ)", "ঘ)" -> "ক।", "খ।", "গ।", "ঘ।") or standalone Bengali letters (e.g., "ক, খ, গ, ঘ, ঙ"), always put a Bengali danda ("।") after each single letter in "narration" (e.g., "ক। খ। গ। ঘ। ঙ।") so each letter is spoken clearly with a pause.
 - **TELEGRAM LINKS / URLs (DO NOT READ ALOUD):** If the user's input has any Telegram link (e.g., t.me/..., https://t.me/..., "Join Telegram...") at the end, do NOT create a slide for that link and NEVER include or read out any URL/Telegram link inside ANY slide's "narration" (code automatically appends the closing Telegram join voiceover).
 - **COVER 100% OF USER POST:** Now that you have up to 1200 seconds (20 minutes), include EVERY single item, question, and fact from the user's input — do NOT skip or drop anything!
 
@@ -284,14 +285,47 @@ async function getAudioDuration(filePath) {
   return Number.isFinite(sec) && sec > 0 ? sec : 4;
 }
 
+export function formatNarrationForClearSpeech(text = '') {
+  const enOptMap = { A: 'এ', B: 'বি', C: 'সি', D: 'ডি', E: 'ই' };
+  let out = String(text || '');
+
+  // Option prefixes like "A) ...", "A. ...", "ক) ..." -> clear danda pause
+  out = out.replace(/(?<![A-Za-z0-9\u0980-\u09FF])([A-E])(?:\s*\)\s*|\s*[.:-]\s+)/giu, (_, ch) => {
+    const bn = enOptMap[ch.toUpperCase()] || ch;
+    return `${bn}। `;
+  });
+  out = out.replace(/(?<![\u0980-\u09FF])([ক-ঙ])(?:\s*\)\s*|\s*[.:-]\s+)/gu, '$1। ');
+
+  // Comma-separated isolated single Bengali letters (e.g., "ক, খ, গ, ঘ, ঙ") -> "ক। খ। গ। ঘ। ঙ।"
+  out = out.replace(
+    /(?<![\u0980-\u09FF])([অ-ঐক-হড়ঢ়য়ৎ])\s*,\s*(?=[অ-ঔক-হড়ঢ়য়ৎ](?![\u0980-\u09FF]))/gu,
+    '$1। '
+  );
+  // Ensure the final single letter right after a converted "X। " also ends with "।"
+  out = out.replace(
+    /(?<=।\s)([অ-ঔক-হড়ঢ়য়ৎ])(?![\u0980-\u09FF])(?=$|[\s,;:])/gu,
+    '$1।'
+  );
+
+  // Space-separated runs of 2+ single Bengali letters (e.g., "ক খ গ ঘ ঙ") -> "ক। খ। গ। ঘ। ঙ।"
+  out = out.replace(
+    /(?<![\u0980-\u09FF])([অ-ঐক-হড়ঢ়য়ৎ](?:\s+[অ-ঔক-হড়ঢ়য়ৎ])+)(?![\u0980-\u09FF])/gu,
+    (seq) => `${seq.trim().split(/\s+/).join('। ')}।`
+  );
+
+  return out.replace(/\s*।\s*।+/gu, '।').replace(/\s+/g, ' ').trim();
+}
+
 async function synthesizeSlideAudio(text, outMp3) {
   const tts = new MsEdgeTTS();
   const voice = process.env.TTS_VOICE || 'bn-IN-TanishaaNeural';
-  const rate = process.env.TTS_RATE || '+8%';
-  const cleanText = stripUrlsAndTelegramCta(text)
-    .replace(/[*#_`~|]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const rate = process.env.TTS_RATE || '-10%';
+  const cleanText = formatNarrationForClearSpeech(
+    stripUrlsAndTelegramCta(text)
+      .replace(/[*#_`~|]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
   await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
   const { audioStream } = await tts.toStream(cleanText, { rate });
   const chunks = [];
