@@ -16,22 +16,70 @@ const DEFAULT_HASHTAGS =
 
 const ACCENTS = ['#38bdf8', '#fbbf24', '#34d399', '#a78bfa', '#fb7185', '#22d3ee'];
 const FINAL_OUTRO = 'ধন্যবাদ, আমাদের সাথে জুড়ে থাকতে অবশ্যই চ্যানেলটা ফলো করুন।';
+const TELEGRAM_OUTRO =
+  'ধন্যবাদ, নিচের দেওয়া টেলিগ্রাম লিংকে জয়েন করুন ও সকল প্রতিযোগিতামূলক পরীক্ষার আপডেট পান।';
 
-function applyFinalOutro(script) {
+const TELEGRAM_URL_RE = /(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me)\/\S+/giu;
+
+function hasTelegramLink(text = '') {
+  return /(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me)\/\S+/iu.test(String(text || ''));
+}
+
+function stripUrlsAndTelegramCta(text = '') {
+  return String(text || '')
+    .replace(TELEGRAM_URL_RE, ' ')
+    .replace(/https?:\/\/\S+/giu, ' ')
+    .replace(/(?:join\s+telegram(?:\s+link)?|telegram\s+link)\s*[:：\-]?\s*/giu, ' ')
+    .replace(/টেলিগ্রাম\s*(?:লিংক|চ্যানেল)[এে]?\s*(?:জয়েন|যুক্ত)\s*করুন[।.]?/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isTelegramOnlySlide(slide) {
+  if (!slide) return false;
+  const combined = [slide.heading, ...(slide.points || [])].join(' ');
+  if (!hasTelegramLink(combined)) return false;
+  const leftover = stripUrlsAndTelegramCta(combined)
+    .replace(/[।.,:;!?()\[\]\-–—]/g, ' ')
+    .replace(/(?:^|\s)(?:telegram|link|join|channel|updates?|টেলিগ্রাম|লিংক|লিংকে|জয়েন|যুক্ত|চ্যানেল|চ্যানেলে|করুন|নিচের|দেওয়া|পান|ও)(?=\s|$)/giu, ' ')
+    .trim();
+  return leftover.length === 0;
+}
+
+export function applyFinalOutro(script, topic = '') {
   if (!script || !Array.isArray(script.slides) || script.slides.length === 0) {
     return script;
   }
+
+  const foundTelegramLink =
+    hasTelegramLink(topic) ||
+    script.slides.some((s) =>
+      hasTelegramLink([s.heading, ...(s.points || []), s.narration].join(' '))
+    );
+
+  // Drop trailing slide if it only contained a Telegram link (footer already shows the link)
+  while (script.slides.length > 1 && isTelegramOnlySlide(script.slides[script.slides.length - 1])) {
+    script.slides.pop();
+  }
+
+  for (const slide of script.slides) {
+    slide.narration = stripUrlsAndTelegramCta(slide.narration);
+  }
+
+  const outro = foundTelegramLink ? TELEGRAM_OUTRO : FINAL_OUTRO;
   const lastSlide = script.slides[script.slides.length - 1];
   let narration = String(lastSlide.narration || '').trim();
   narration = narration
     .replace(/\s*ধন্যবাদ[,\s।]*পছন্দ হলে অবশ্যই শেয়ার করুন[।.]?\s*$/u, '')
     .replace(/\s*ধন্যবাদ[,\s।]*আমাদের সাথে জুড়ে থাকতে অবশ্যই চ্যানেলটা ফলো করুন[।.]?\s*$/u, '')
+    .replace(/\s*ধন্যবাদ[,\s।]*নিচের দেওয়া টেলিগ্রাম লিংকে জয়েন করুন ও সকল প্রতিযোগিতামূলক পরীক্ষার আপডেট পান[।.]?\s*$/u, '')
+    .replace(/\s*নিচের দেওয়া টেলিগ্রাম লিংকে জয়েন করুন ও সকল প্রতিযোগিতামূলক পরীক্ষার আপডেট পান[।.]?\s*$/u, '')
     .replace(/\s*ধন্যবাদ[।.]?\s*$/u, '')
     .trim();
   if (narration && !/[।.!?]$/.test(narration)) {
     narration += '।';
   }
-  lastSlide.narration = narration ? `${narration} ${FINAL_OUTRO}` : FINAL_OUTRO;
+  lastSlide.narration = narration ? `${narration} ${outro}` : outro;
   return script;
 }
 
@@ -125,6 +173,7 @@ LANGUAGE & SCRIPT (CRITICAL):
 - ALL on-screen text ("title", "heading", "points", "caption") MUST be written in **BENGALI SCRIPT (বাংলা হরফ)** — NEVER use Romanized Bengali (Banglish) and avoid English sentences. Only short exam/code labels like "A)", "B)", "C)", "D)" or "WBCS" are allowed if needed.
 - **NO PRE-SET VOICE / NO EXTRA INTRO OR OUTRO:** Do NOT add ANY pre-set greeting, welcome, channel intro, hook, filler, commentary, or call-to-action (such as "নমস্কার বন্ধুরা", "স্বাগতম", "আজ আমরা জানবো", "পছন্দ হলে শেয়ার করুন", "লাইক করুন", "ধন্যবাদ", etc.) to ANY slide's "narration". The ending line is added automatically by code after the last slide.
 - **READ ONLY WHAT IS WRITTEN (100% WORD-FOR-WORD):** Every slide's "narration" MUST read ONLY the exact Bengali text written on that slide ("heading" + every "point", and on Slide 1 the user post's own heading/title if present in the input) word-for-word, without adding or skipping anything! (Only spell out numbers/acronyms in Bengali words inside "narration" so TTS pronounces them accurately, e.g., ১৯৪৯ -> উনিশশো উনপঞ্চাশ, WBCS -> ডব্লিউ বি সি এস).
+- **TELEGRAM LINKS / URLs (DO NOT READ ALOUD):** If the user's input has any Telegram link (e.g., t.me/..., https://t.me/..., "Join Telegram...") at the end, do NOT create a slide for that link and NEVER include or read out any URL/Telegram link inside ANY slide's "narration" (code automatically appends the closing Telegram join voiceover).
 - **COVER 100% OF USER POST:** Now that you have up to 1200 seconds (20 minutes), include EVERY single item, question, and fact from the user's input — do NOT skip or drop anything!
 
 FORMAT BY CONTENT TYPE (Detect automatically from the input):
@@ -239,7 +288,7 @@ async function synthesizeSlideAudio(text, outMp3) {
   const tts = new MsEdgeTTS();
   const voice = process.env.TTS_VOICE || 'bn-IN-TanishaaNeural';
   const rate = process.env.TTS_RATE || '+8%';
-  const cleanText = String(text || '')
+  const cleanText = stripUrlsAndTelegramCta(text)
     .replace(/[*#_`~|]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -611,7 +660,8 @@ export async function generateReel(topic, options = {}) {
   await mkdir(tmpDir, { recursive: true });
 
   const script = applyFinalOutro(
-    options.sample ? getSampleScript(topic) : await generateScript(topic)
+    options.sample ? getSampleScript(topic) : await generateScript(topic),
+    topic
   );
   const shotstackKey = process.env.SHOTSTACK_API_KEY?.trim();
 
