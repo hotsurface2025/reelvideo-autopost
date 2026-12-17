@@ -46,6 +46,156 @@ function isTelegramOnlySlide(slide) {
   return leftover.length === 0;
 }
 
+const DEFAULT_REPETITIVE_TITLE_RE =
+  /(?:আজকের\s*(?:টপ\s*(?:১০|টেন|10)?\s*)?তাজা\s*খবর|টপ\s*(?:১০|টেন|10)\s*(?:তাজা\s*)?খবর|ওয়ান\s*লাইনার|one[\s-]*liners?|আজকের\s*(?:গুরুত্বপূর্ণ|বিশেষ|সেরা)\s*(?:খবর|তথ্য|কারেন্ট\s*অ্যাফেয়ার্স|জিকে))/iu;
+
+function normalizeCompare(text = '') {
+  return String(text || '')
+    .replace(/^[\s০-৯0-9]+[।.):\-\s]*/u, '')
+    .replace(/[।.,:;!?()\[\]\-–—'""`]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function escapeRegex(s = '') {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function stripPhraseFromText(text = '', phrase = '') {
+  const cleanPhrase = String(phrase || '').trim();
+  if (!cleanPhrase) return String(text || '').trim();
+  const escaped = escapeRegex(cleanPhrase).replace(/\s+/g, '\\s+');
+  return String(text || '')
+    .replace(new RegExp(`^([০-৯0-9]+[।.):\\-\\s]*)?${escaped}\\s*[:：\\-–—।,.!?]*\\s*`, 'iu'), (_, num) => (num ? `${num.trim()} ` : ''))
+    .replace(new RegExp(`(^|[।.!?]\\s*)${escaped}\\s*[:：\\-–—।,.!?]*\\s*`, 'giu'), '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function toBengaliNumber(n) {
+  const digits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+  return String(n).replace(/\d/g, (d) => digits[Number(d)]);
+}
+
+export function cleanOneLinerRepetition(script, topic = '') {
+  if (!script || !Array.isArray(script.slides) || script.slides.length === 0) {
+    return script;
+  }
+
+  const slides = script.slides;
+  const titleNorm = normalizeCompare(script.title || '');
+  const titleRaw = String(script.title || '').trim();
+
+  // Identify repeated heading stems (ignoring slide numbers) across 2+ slides
+  const stemCounts = new Map();
+  for (const slide of slides) {
+    const stem = normalizeCompare(slide.heading || '');
+    if (stem && stem.length >= 4) {
+      stemCounts.set(stem, (stemCounts.get(stem) || 0) + 1);
+    }
+  }
+  const repeatedStems = new Set(
+    [...stemCounts.entries()].filter(([, count]) => count >= 2).map(([stem]) => stem)
+  );
+
+  // Identify repeated opening phrases in narration across 2+ slides
+  const openerCounts = new Map();
+  const openerOriginals = new Map();
+  for (const slide of slides) {
+    const strippedNum = String(slide.narration || '')
+      .replace(/^[\s]*(?:[০-৯0-9]+[।.):\-\s]+|(?:এক|দুই|তিন|চার|পাঁচ|ছয়|সাত|আট|নয়|দশ)[।.,:\s]+)/u, '')
+      .trim();
+    const firstClause = strippedNum.split(/[।:\-–—\n]/u)[0].trim();
+    const norm = normalizeCompare(firstClause);
+    if (norm && norm.length >= 10 && firstClause.split(/\s+/).length >= 2) {
+      openerCounts.set(norm, (openerCounts.get(norm) || 0) + 1);
+      if (!openerOriginals.has(norm)) openerOriginals.set(norm, firstClause);
+    }
+  }
+  const repeatedOpeners = [...openerCounts.entries()]
+    .filter(([, count]) => count >= 2)
+    .map(([norm]) => openerOriginals.get(norm));
+
+  const titleCount = titleNorm
+    ? slides.filter((s) =>
+        normalizeCompare(s.heading).includes(titleNorm) ||
+        normalizeCompare(s.narration).includes(titleNorm)
+      ).length
+    : 0;
+  const shouldStripTitle =
+    Boolean(titleRaw) &&
+    (titleCount >= 2 || (slides.length >= 2 && DEFAULT_REPETITIVE_TITLE_RE.test(titleRaw)));
+
+  for (let i = 0; i < slides.length; i++) {
+    const slide = slides[i];
+    let heading = String(slide.heading || '').trim();
+    let narration = String(slide.narration || '').trim();
+
+    if (shouldStripTitle) {
+      heading = stripPhraseFromText(heading, titleRaw);
+      narration = stripPhraseFromText(narration, titleRaw);
+    }
+
+    // Strip any generic "ajker top 10 taja khabor" wrapper repeating across slides
+    if (slides.length >= 2 && DEFAULT_REPETITIVE_TITLE_RE.test(narration)) {
+      const m = narration.match(DEFAULT_REPETITIVE_TITLE_RE);
+      if (m) narration = stripPhraseFromText(narration, m[0]);
+    }
+    if (slides.length >= 2 && DEFAULT_REPETITIVE_TITLE_RE.test(heading)) {
+      const m = heading.match(DEFAULT_REPETITIVE_TITLE_RE);
+      if (m) heading = stripPhraseFromText(heading, m[0]);
+    }
+
+    const headStem = normalizeCompare(heading);
+    if (headStem && repeatedStems.has(headStem)) {
+      const rawNoNum = heading.replace(/^[\s০-৯0-9]+[।.):\-\s]*/u, '').trim();
+      narration = stripPhraseFromText(narration, rawNoNum);
+      heading = `${toBengaliNumber(i + 1)}।`;
+    }
+
+    for (const opener of repeatedOpeners) {
+      if (normalizeCompare(narration).includes(normalizeCompare(opener))) {
+        const afterStrip = stripPhraseFromText(narration, opener);
+        if (afterStrip.length >= 8) narration = afterStrip;
+      }
+    }
+
+    // If heading became empty after stripping repetitive title, set clean item number
+    if (!heading || /^[\s০-৯0-9।.):\-]+$/u.test(heading)) {
+      heading = slides.length > 1 ? `তথ্য ${toBengaliNumber(i + 1)}` : 'মূল তথ্য';
+      // Ensure narration doesn't read the synthetic heading label unless already present
+      narration = stripPhraseFromText(narration, heading);
+    }
+
+    // Collapse back-to-back duplicate sentence inside the same slide narration
+    const parts = narration.split(/[।!?]+/u).map((p) => p.trim()).filter(Boolean);
+    const dedupedParts = [];
+    const seenInSlide = new Set();
+    let hadDup = false;
+    for (const p of parts) {
+      const np = normalizeCompare(p);
+      if (!np) continue;
+      if (seenInSlide.has(np)) {
+        hadDup = true;
+        continue;
+      }
+      seenInSlide.add(np);
+      dedupedParts.push(p);
+    }
+    if (hadDup && dedupedParts.length > 0) {
+      narration = `${dedupedParts.join('। ')}।`;
+    } else if (!narration && Array.isArray(slide.points) && slide.points.length > 0) {
+      narration = slide.points.join('। ');
+    }
+
+    slide.heading = heading;
+    slide.narration = narration;
+  }
+
+  return script;
+}
+
 export function applyFinalOutro(script, topic = '') {
   if (!script || !Array.isArray(script.slides) || script.slides.length === 0) {
     return script;
@@ -159,6 +309,51 @@ async function generateWithNvidia(prompt, apiKey) {
   throw lastErr || new Error('NVIDIA API failed');
 }
 
+async function generateWithGemini(prompt, geminiKey) {
+  const configured = process.env.GEMINI_MODEL?.trim();
+  const defaults = ['gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.0-flash'];
+  const models = [...new Set([configured, ...defaults].filter(Boolean))];
+  let lastErr;
+  for (const model of models) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.3,
+            },
+          }),
+          signal: AbortSignal.timeout(90000),
+        }
+      );
+      if (!res.ok) {
+        lastErr = new Error(`Gemini ${model} HTTP ${res.status}: ${await res.text()}`);
+        continue;
+      }
+      const data = await res.json();
+      const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!raw) {
+        lastErr = new Error(`Gemini ${model} empty response`);
+        continue;
+      }
+      const parsed = extractJson(raw);
+      if (!Array.isArray(parsed.slides) || parsed.slides.length === 0) {
+        lastErr = new Error(`Gemini ${model} invalid slides`);
+        continue;
+      }
+      return parsed;
+    } catch (err) {
+      lastErr = new Error(`Gemini ${model}: ${err.message}`);
+    }
+  }
+  throw lastErr || new Error('Gemini failed');
+}
+
 async function generateScript(topic) {
   const nvidiaKey = process.env.NVIDIA_API_KEY?.trim();
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
@@ -172,7 +367,11 @@ Input / Topic / Information: "${topic}"
 LANGUAGE & SCRIPT (CRITICAL):
 - ALL on-screen text ("title", "heading", "points", "caption") MUST be written in **BENGALI SCRIPT (বাংলা হরফ)** — NEVER use Romanized Bengali (Banglish) and avoid English sentences. Only short exam/code labels like "A)", "B)", "C)", "D)" or "WBCS" are allowed if needed.
 - **NO PRE-SET VOICE / NO EXTRA INTRO OR OUTRO:** Do NOT add ANY pre-set greeting, welcome, channel intro, hook, filler, commentary, or call-to-action (such as "নমস্কার বন্ধুরা", "স্বাগতম", "আজ আমরা জানবো", "পছন্দ হলে শেয়ার করুন", "লাইক করুন", "ধন্যবাদ", etc.) to ANY slide's "narration". The ending line is added automatically by code after the last slide.
-- **READ ONLY WHAT IS WRITTEN (100% WORD-FOR-WORD):** Every slide's "narration" MUST read ONLY the exact Bengali text written on that slide ("heading" + every "point", and on Slide 1 the user post's own heading/title if present in the input) word-for-word, without adding or skipping anything! (Only spell out numbers/acronyms in Bengali words inside "narration" so TTS pronounces them accurately, e.g., ১৯৪৯ -> উনিশশো উনপঞ্চাশ, WBCS -> ডব্লিউ বি সি এস).
+- **NO REPETITIVE PHRASES ACROSS SLIDES (CRITICAL FOR ONE-LINERS):**
+  - The overall title/series header (for example, "আজকের টপ ১০ তাজা খবর", "টপ ১০ তাজা খবর", "One Liner", "আজকের গুরুত্বপূর্ণ জিকে", etc.) goes ONLY in the top-level "title" field (which is already shown on screen).
+  - NEVER repeat the overall title, series label, or boilerplate phrase inside "slide.heading", "slide.points", or "slide.narration" across slides! Listeners do NOT want to hear "আজকের টপ ১০ তাজা খবর" repeated on every slide.
+  - NEVER repeat the exact same generic heading (like "আজকের তাজা খবর ১", "গুরুত্বপূর্ণ তথ্য ১") on multiple slides, and NEVER duplicate the same sentence in both "heading" and "points".
+- **READ ONLY WHAT IS NEEDED (CLEAN WORD-FOR-WORD):** Every slide's "narration" should read the unique content of that slide cleanly in natural Bengali without adding extra commentary, without repeating the main "title", and without reading the same text twice if "heading" and "points" overlap. (Spell out numbers/acronyms in Bengali words inside "narration" so TTS pronounces them accurately, e.g., ১৯৪৯ -> উনিশশো উনপঞ্চাশ, WBCS -> ডব্লিউ বি সি এস).
 - **CLEAR LETTER & OPTION PRONUNCIATION:** When reading option labels ("A)", "B)", "C)", "D)" -> "এ।", "বি।", "সি।", "ডি।", or "ক)", "খ)", "গ)", "ঘ)" -> "ক।", "খ।", "গ।", "ঘ।") or standalone Bengali letters (e.g., "ক, খ, গ, ঘ, ঙ"), always put a Bengali danda ("।") after each single letter in "narration" (e.g., "ক। খ। গ। ঘ। ঙ।") so each letter is spoken clearly with a pause.
 - **TELEGRAM LINKS / URLs (DO NOT READ ALOUD):** If the user's input has any Telegram link (e.g., t.me/..., https://t.me/..., "Join Telegram...") at the end, do NOT create a slide for that link and NEVER include or read out any URL/Telegram link inside ANY slide's "narration" (code automatically appends the closing Telegram join voiceover).
 - **COVER 100% OF USER POST:** Now that you have up to 1200 seconds (20 minutes), include EVERY single item, question, and fact from the user's input — do NOT skip or drop anything!
@@ -183,10 +382,10 @@ FORMAT BY CONTENT TYPE (Detect automatically from the input):
    - **Answer Slide:** ("heading": "✅ সঠিক উত্তর: <correct option>", "points": ["<exact explanation/fact from input if given>"]). Narration reads ONLY the exact answer and explanation shown on the slide.
    - If the input has multiple MCQs, number them ১, ২, ৩... up to 80 slides total so all items fit within 1200 seconds.
 
-2. **IF INPUT IS CURRENT AFFAIRS, HISTORY, OR GENERAL TEXT:**
-   - Put each news/event in order as its own slide ("১। <short headline>", "২। <short headline>", "৩। <short headline>", up to 80 slides total) with the exact facts from the user's text in "points".
-   - Each slide's narration reads ONLY the exact heading and points shown on that slide word-for-word (no extra intro, no extra outro).
-   - Only drop extra items from the end if the total would exceed 1200 seconds (20 minutes).
+2. **IF INPUT IS ONE-LINERS / NUMBERED FACTS / CURRENT AFFAIRS LIST:**
+   - Put each one-liner / news item in order as its own slide (up to 80 slides total).
+   - Give each slide a short, unique 2–5 word subject heading (e.g., "১। ভারত–ইউরোপ চুক্তি", "২। ইসরো গগনযান") and put the full one-liner fact in "points" (1 point per slide). Never copy the overall post title (like "আজকের টপ ১০ তাজা খবর") into every slide's heading or narration.
+   - In "narration", read the item naturally once (without repeating the overall title, without reading duplicate phrases, and without extra intro/outro).
 
 Return ONLY valid JSON (no markdown, no extra text) with this exact schema:
 {
@@ -195,53 +394,25 @@ Return ONLY valid JSON (no markdown, no extra text) with this exact schema:
   "caption": "2-line engaging Bengali Facebook Reel caption in বাংলা হরফ with call-to-action (no hashtags)",
   "slides": [
     {
-      "heading": "Bengali slide heading in বাংলা হরফ (max 55 chars)",
+      "heading": "Unique short Bengali slide heading in বাংলা হরফ (max 55 chars)",
       "points": ["Bengali point 1 in বাংলা হরফ", "Bengali point 2 in বাংলা হরফ"],
-      "narration": "Pure Bengali script narration reading ONLY the exact text on this slide word-for-word (no extra intro/outro, no English letters, no digits, no emojis)"
+      "narration": "Pure Bengali script narration reading ONLY this slide's unique content once (no repeated title/header, no extra intro/outro, no English letters, no digits, no emojis)"
     }
   ]
 }
 
 Create as many slides as needed to cover the user's input completely (up to 80 slides max, total duration up to 1200 seconds).`;
 
-  if (nvidiaKey) {
-    return generateWithNvidia(prompt, nvidiaKey);
+  if (geminiKey) {
+    try {
+      return await generateWithGemini(prompt, geminiKey);
+    } catch (err) {
+      if (!nvidiaKey) throw err;
+      console.warn(`Gemini failed (${err.message}), falling back to NVIDIA...`);
+    }
   }
 
-  const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-  let lastErr;
-  for (const model of models) {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.4,
-          },
-        }),
-      }
-    );
-    if (!res.ok) {
-      lastErr = new Error(`Gemini ${model} HTTP ${res.status}: ${await res.text()}`);
-      continue;
-    }
-    const data = await res.json();
-    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!raw) {
-      lastErr = new Error(`Gemini ${model} empty response`);
-      continue;
-    }
-    const parsed = extractJson(raw);
-    if (!Array.isArray(parsed.slides) || parsed.slides.length === 0) {
-      throw new Error('Gemini invalid slides');
-    }
-    return parsed;
-  }
-  throw lastErr || new Error('Gemini failed');
+  return generateWithNvidia(prompt, nvidiaKey);
 }
 
 function getSampleScript(topic) {
@@ -693,8 +864,9 @@ export async function generateReel(topic, options = {}) {
   const tmpDir = path.join(workRoot, 'tmp_' + runId);
   await mkdir(tmpDir, { recursive: true });
 
+  const rawScript = options.sample ? getSampleScript(topic) : await generateScript(topic);
   const script = applyFinalOutro(
-    options.sample ? getSampleScript(topic) : await generateScript(topic),
+    cleanOneLinerRepetition(rawScript, topic),
     topic
   );
   const shotstackKey = process.env.SHOTSTACK_API_KEY?.trim();
